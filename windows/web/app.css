@@ -1,0 +1,88 @@
+:root {
+  color-scheme:light dark;
+  --ink:#1c2736; --soft:#627080; --line:#dfe5ec; --panel:#f4f7fb; --paper:#fff;
+  --blue:#1f60cf; --fill:#e5efff; --ok:#067c67; --warn:#ac5500; --red:#c6474a;
+  font:14px/1.55 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif; color:var(--ink);
+}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;display:grid;grid-template-columns:218px minmax(0,1fr);background:var(--paper)}
+aside,main{display:flex;flex-direction:column;min-height:0}
+aside{padding:0 14px;border-right:1px solid var(--line);background:var(--panel)}
+svg{height:18px;width:18px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linejoin:round;stroke-linecap:round}
+span[data-icon],.symbol{display:inline-flex;align-items:center;justify-content:center}
+h1,h2,h3,p{margin:0}
+h1,.row,.recent,header,footer,button,.tool,.name,.side-link{display:flex;align-items:center;gap:10px}
+h1{font-size:21px;padding:26px 10px}
+h1 span{width:36px;height:36px;background:#2167de;border-radius:8px;color:white}
+h1 svg{width:25px;height:25px}
+h2{font-size:22px;line-height:1.45;overflow-wrap:anywhere}
+h3{font-size:16px}
+button,input,select{font:inherit;background:var(--paper);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:7px 12px;min-width:0}
+button{cursor:pointer;justify-content:center;white-space:nowrap;font-weight:500;min-height:36px;transition:background .12s}
+button:hover{background:var(--panel);color:var(--blue)}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:#1f62d6;color:white;border-color:transparent}
+button.primary:hover{background:#154bb0}
+nav button,#recent button,.side-link,footer button,.recent button,.tab{background:transparent;border:0}
+nav button,#recent button,.side-link{width:100%;text-align:left;justify-content:flex-start;height:41px;margin:3px 0}
+nav button:hover,#recent button:hover,.side-link:hover,button.active{background:var(--fill);color:var(--blue)}
+#recent{overflow:auto;flex:1;min-height:0}
+.recent{justify-content:space-between;padding:13px 0 2px 12px;border-top:1px solid var(--line);margin-top:20px}
+.recent,small,.muted,header #state,footer{color:var(--soft);font-size:13px}
+#recent p{padding:12px}
+footer,header{padding:0 30px;flex-shrink:0}
+header{height:66px;border-bottom:1px solid var(--line)}
+footer{border-top:1px solid var(--line);height:43px}
+aside footer{padding:0 0 0 12px;height:55px}
+footer button,header button,.end{margin-left:auto}
+footer i{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+#view{padding:28px 32px;flex:1;overflow:auto}
+.split{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:24px;margin-top:24px}
+.inspector{padding-left:22px;border-left:1px solid var(--line)}
+.inspector h3{margin-bottom:13px}
+.inspector .counts{font-size:26px;font-weight:600;color:var(--ok)}
+.inspector p{margin:8px 0;overflow-wrap:anywhere}
+.inspector hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+.title{margin-bottom:24px;flex-wrap:wrap}
+.symbol{width:44px;height:44px;background:var(--fill);color:var(--blue);border-radius:8px;flex-shrink:0}
+.symbol svg,.tool svg{height:23px;width:23px}
+.tool{font-weight:600;min-width:110px}
+.java{color:#db7718}.maven{color:#ca4754}.node{color:#419453}.gradle{color:#05928f}
+.name{min-width:0}
+.truncate,#message{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.break,.log{overflow-wrap:anywhere}
+table{border:1px solid var(--line);border-radius:8px;width:100%;border-spacing:0;overflow:hidden;margin:16px 0 24px}
+thead{background:var(--panel);color:var(--soft);font-size:13px;text-align:left}
+th,td{padding:11px 14px;font-weight:500;overflow-wrap:anywhere}
+td{height:62px;border-top:1px solid var(--line)}
+td:last-child,th:last-child{text-align:right}
+td input{width:115px}
+td select{width:126px}
+td button{display:inline-flex}
+.warn{color:var(--warn)}
+.ok{color:var(--ok)}
+.blue{color:var(--blue)}
+.badge{background:color-mix(in srgb,currentColor 8%,transparent);padding:5px 9px;border-radius:5px;white-space:nowrap;font-size:13px}
+.tabs{display:flex;gap:28px;border-bottom:1px solid var(--line)}
+.tab{padding:4px 0 14px;border-bottom:2px solid transparent;border-radius:0}
+.tab.active{border-color:var(--blue);background:transparent}
+.service,.lib{border-bottom:1px solid var(--line);padding:18px 0}
+.lib .row{flex-wrap:wrap}
+.lib input{width:120px}
+.version{margin:12px 0 0 34px}
+.version b{width:95px;flex-shrink:0}
+.version small{min-width:0;flex:1}
+.version button{min-height:28px;padding:3px 12px}
+details{margin:20px 0}
+summary{cursor:pointer;font-weight:600}
+dialog{background:var(--paper);color:var(--ink);border:1px solid var(--line);padding:25px;border-radius:8px;width:min(460px,93%);box-shadow:0 10px 36px #0b1b3326}
+dialog::backdrop{background:#10213d55}
+dialog p,.log{white-space:pre-wrap;overflow-wrap:anywhere;margin:15px 0 25px}
+dialog .row{justify-content:flex-end}
+.log{font:14px/1.8 Consolas,monospace;padding:15px;background:var(--panel)}
+@media(prefers-color-scheme: dark){
+ :root{--ink:#e1e7ef;--line:#363d48;--paper:#181b20;--panel:#22262c;--soft:#abb6c7;--blue:#82b6ff;--fill:#253956;--warn:#f4ae66;--ok:#4cceaa}
+}
+@media(max-width:1170px){.split{grid-template-columns:minmax(0,1fr)}.inspector{border:0;padding:0}.side-link{display:inline-flex;width:auto}.inspector .counts{font-size:18px}}
+@media(max-width:920px){body{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}aside,nav{flex-direction:row;display:flex;align-items:center;flex-wrap:wrap}h1{padding:12px}nav button{width:auto}aside footer{margin-left:auto;font-size:0;border:0}aside footer>svg,.recent,#recent{display:none}#view{padding:18px}.tablewrap{overflow-x:auto}table{min-width:590px}.title{gap:8px}.lib .end{margin-left:0}}
+@media(max-width:600px){h1{font-size:17px;padding:6px}h1 span{width:30px;height:30px}nav{order:3;width:100%}nav button{padding:6px;gap:4px;font-size:13px}header,footer{padding:0 14px}.title{align-items:flex-start}.row{flex-wrap:wrap}.lib .tool{width:100%}.version{margin-left:0}.lib input{width:95px}.inspector{max-width:100%}.end{margin-left:0}#message{max-width:60%}}

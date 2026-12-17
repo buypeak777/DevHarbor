@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+.DS_Store
+dist/
+output/
+windows/*.exe
+windows/devharbor
+*.xcuserstate

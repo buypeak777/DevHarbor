@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>DevHarbor</title>
+  <link rel="icon" href="harbor.png" type="image/png">
+  <link rel="stylesheet" href="app.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <aside>
+    <h1><span data-icon="sailboat"></span>DevHarbor</h1>
+    <nav id="nav"></nav>
+    <div class="recent"><strong>最近项目</strong><button data-action="open" title="选择项目" data-icon="plus"></button></div>
+    <div id="recent"></div>
+    <footer><span data-icon="monitor"></span>Windows x64 <button title="退出 DevHarbor" data-icon="power" data-action="exit"></button></footer>
+  </aside>
+  <main>
+    <header><strong id="location"></strong><span id="state"></span><button data-action="open" class="primary"><span data-icon="folder-open"></span>选择项目</button></header>
+    <section id="view"></section>
+    <footer><i></i><span id="message" role="status">正在连接本机</span><button data-action="jobs"><span data-icon="list-checks"></span>安装任务</button></footer>
+  </main>
+  <dialog id="dialog"></dialog>
+  <input type="file" id="file" accept="application/json,.json" hidden>
+</body>
+</html>

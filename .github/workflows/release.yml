@@ -1,0 +1,87 @@
+name: Build and release
+
+'on':
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Test Windows x64
+        working-directory: windows
+        run: go test -count=1 ./...
+      - name: Package Windows x64
+        shell: pwsh
+        run: ./Scripts/PackageWindows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/DevHarbor-windows-x64.zip
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test on Apple Silicon
+        run: |
+          test "$(uname -m)" = arm64
+          bash Scripts/Test.sh
+      - name: Package macOS arm64
+        run: |
+          bash Scripts/Package.sh
+          mv dist/DevHarbor-1.0-arm64.dmg dist/DevHarbor-macos-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: dist/DevHarbor-macos-arm64.dmg
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verify packages and create checksums
+        working-directory: dist
+        shell: bash
+        run: |
+          unzip -tq DevHarbor-windows-x64.zip
+          unzip -Z1 DevHarbor-windows-x64.zip | sort | diff -u <(printf '%s\n' DevHarbor.exe LICENSE LICENSE.lucide) -
+          sha256sum DevHarbor-windows-x64.zip DevHarbor-macos-arm64.dmg > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Create GitHub release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "DevHarbor $GITHUB_REF_NAME" --notes-file - \
+            DevHarbor-windows-x64.zip DevHarbor-macos-arm64.dmg SHA256SUMS.txt <<'NOTES'
+          DevHarbor 可识别项目声明的工具版本，并在独立终端中使用所选 JDK、Maven、Gradle 和 Node.js。
+
+          Windows x64 版本未经代码签名。macOS Apple Silicon 版本仅使用临时签名，未经 Apple Developer ID 签名或公证。请在安装前使用 SHA256SUMS.txt 核对下载文件。
+
+          DevHarbor reads project tool versions and opens an isolated terminal with the selected JDK, Maven, Gradle and Node.js.
+
+          The Windows x64 build is unsigned. The Apple Silicon build is ad hoc signed only, without Developer ID signing or Apple notarization. Verify your download against SHA256SUMS.txt before installing.
+          NOTES
