@@ -83,6 +83,9 @@ func localVersion(home, tool string) string {
 			}
 		}
 	case "node":
+		if version := nodeFileVersion(root); version != "" {
+			return version
+		}
 		if data, err := read(root, "include/node/node_version.h"); err == nil {
 			var values []string
 			for _, key := range []string{"MAJOR", "MINOR", "PATCH"} {

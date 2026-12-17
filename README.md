@@ -10,6 +10,10 @@ Both interfaces use **Simplified Chinese**. The Windows executable is unsigned. 
 
 ![DevHarbor project workspace on macOS](docs/images/macOS.png)
 
+On Windows, the project can request Node.js 22 while the installed version column shows the full release, such as 22.24.0.
+
+![Windows tool detection with the Node.js patch version](docs/images/windows.png)
+
 ## Quick start
 
 1. On Windows, extract the ZIP and run `DevHarbor.exe`. The local interface opens in your default browser. On macOS, open the DMG and drag DevHarbor to Applications.

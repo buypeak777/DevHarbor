@@ -176,8 +176,18 @@ extension Dashboard {
       Button("选择项目") { w.selectProject() }
     }
   }
-  @ViewBuilder var build: some View {
-    heading("构建验证")
+  private var buildToolLabel: String {
+    let tool = w.buildTool
+    let location: String
+    if let version = w.report.wrappers[tool] {
+      location = "Wrapper \(version)"
+    } else {
+      location = w.current(tool)?.home.path ?? "未选择"
+    }
+    return "\(tool.title)  \(location)"
+  }
+
+  private var buildOptions: some View {
     HStack {
       Picker("", selection: $w.buildTool) {
         Text("Gradle").tag(Tool.gradle)
@@ -187,13 +197,14 @@ extension Dashboard {
       Spacer()
       Button("镜像与代理") { w.page = .network }
     }
-    Text("JDK  " + (w.current(.java)?.home.path ?? "未匹配")).font(.caption.monospaced())
-      .textSelection(.enabled)
-    let wrapper = w.report.wrappers[w.buildTool]
-    Text(
-      w.buildTool.title + "  "
-        + (wrapper.map { "Wrapper " + $0 } ?? w.current(w.buildTool)?.home.path ?? "未选择")
-    ).font(.caption.monospaced()).textSelection(.enabled)
+  }
+
+  @ViewBuilder var build: some View {
+    heading("构建验证")
+    buildOptions
+    let java = w.current(.java)?.home.path ?? "未匹配"
+    Text("JDK  \(java)").font(.caption.monospaced()).textSelection(.enabled)
+    Text(buildToolLabel).font(.caption.monospaced()).textSelection(.enabled)
     Button("运行测试", systemImage: "play.fill") { w.build() }.buttonStyle(.borderedProminent)
     if w.lastKey == w.signature && !w.receipt.isEmpty {
       Text(w.receipt).font(.body.monospaced()).textSelection(.enabled).frame(

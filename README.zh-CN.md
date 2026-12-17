@@ -10,6 +10,10 @@
 
 ![DevHarbor 在 macOS 上的项目工作台](docs/images/macOS.png)
 
+Windows 版会分别展示项目要求和本机完整版本。比如项目要求 Node.js 22，本机候选显示 22.24.0。
+
+![Windows 工具检测和 Node.js 完整版本](docs/images/windows.png)
+
 ## 快速开始
 
 1. Windows 用户解压 ZIP，运行 `DevHarbor.exe`，默认浏览器会打开本机界面。macOS 用户打开 DMG，将 DevHarbor 拖入「应用程序」后启动。

@@ -57,7 +57,7 @@ th,td{padding:11px 14px;font-weight:500;overflow-wrap:anywhere}
 td{height:62px;border-top:1px solid var(--line)}
 td:last-child,th:last-child{text-align:right}
 td input{width:115px}
-td select{width:126px}
+td select{width:158px}
 td button{display:inline-flex}
 .warn{color:var(--warn)}
 .ok{color:var(--ok)}

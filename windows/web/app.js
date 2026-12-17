@@ -80,7 +80,8 @@ function tableRow(t){
   const options=local(t).map(v=>'<option value="'+home.local.indexOf(v)+'" title="'+esc(v.home)+'" '+(v.home===paths[t]?'selected':'')+'>'+esc(v.version)+' · '+esc(v.home)+'</option>').join('')
   const edit=editing&&!wrapper(t)
   const field=edit?'<input aria-label="'+title[t]+' 目标版本" data-goal="'+t+'" placeholder="'+esc(versions[t])+'" value="'+esc(values[t])+'">':esc(target||'–')
-  const choice=edit?'<select aria-label="'+title[t]+' 本机版本" data-pick="'+t+'"><option value="">自动匹配</option>'+options+'</select>':wrapper(t)?'Wrapper':esc(selected[t]?.version||local(t)[0]?.version||'–')
+  const automatic=!paths[t]&&selected[t]?'自动 · '+esc(selected[t].version):'自动匹配'
+  const choice=edit?'<select aria-label="'+title[t]+' 本机版本" data-pick="'+t+'"><option value="">'+automatic+'</option>'+options+'</select>':wrapper(t)?'Wrapper':esc(selected[t]?.version||local(t)[0]?.version||'–')
   const badge=edit&&values[t]&&!selected[t]?button('missing','download','安装','',t):'<span class="badge '+cls+'">'+state+'</span>'
   return '<tr><td>'+tool(t)+'</td><td>'+field+'</td><td title="'+esc(selected[t]?.home)+'">'+choice+'</td><td>'+badge+'</td></tr>'
 }

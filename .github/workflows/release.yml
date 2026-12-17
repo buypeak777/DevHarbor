@@ -74,10 +74,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+            sort | diff -u <(printf '%s\n' DevHarbor-macos-arm64.dmg DevHarbor-windows-x64.zip SHA256SUMS.txt) -; then
+            echo "Release already has all three assets."
+            exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "DevHarbor $GITHUB_REF_NAME" --notes-file - \
             DevHarbor-windows-x64.zip DevHarbor-macos-arm64.dmg SHA256SUMS.txt <<'NOTES'
           DevHarbor 可识别项目声明的工具版本，并在独立终端中使用所选 JDK、Maven、Gradle 和 Node.js。
+
+          Windows 支持从 node.exe 读取完整版本号。项目指定 Node.js 22 时，工作台仍可显示实际安装的 22.24.0。
 
           Windows x64 版本未经代码签名。macOS Apple Silicon 版本仅使用临时签名，未经 Apple Developer ID 签名或公证。请在安装前使用 SHA256SUMS.txt 核对下载文件。
 
