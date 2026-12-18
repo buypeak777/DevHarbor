@@ -19,6 +19,8 @@ struct Preferences: Codable {
   var projects: [String: [Tool: String]] = [:]
   var added: [String: [String]] = [:]
   var bindings: [String: [Tool: String]] = [:]
+  var declarations: [String: [Tool: String]]?
+  var trash: [String: String]?
 }
 
 struct Problem: LocalizedError {
@@ -29,7 +31,7 @@ struct Problem: LocalizedError {
 extension Tool {
   var suggested: String {
     switch self {
-    case .java: "17"
+    case .java: "25"
     case .node: "22"
     case .maven: "3.9.11"
     case .gradle: "8.14.3"
@@ -37,7 +39,7 @@ extension Tool {
   }
   var source: String {
     switch self {
-    case .java: "Eclipse Adoptium"
+    case .java: "Oracle JDK"
     case .node: "nodejs.org"
     case .maven: "Maven Central"
     case .gradle: "Gradle"
@@ -66,8 +68,21 @@ extension Tool {
   @Published var installPlan: [Tool: String] = [:]
   @Published var autoTest = false
   @Published private(set) var installForProject = false
+  @Published var sourceChanges: [Tool: String] = [:]
+  @Published var javaVendor = "oracle"
+  @Published var selectedVendor = "oracle"
+  var needsOracleConfirmation: Bool { installPlan[.java] != nil && selectedVendor == "oracle" }
+  @Published var omitted: [Tool: String] = [:]
+  @Published var retryPlan: [Tool: String] = [:]
+  @Published var cancellation: URL?
+  @Published var stopping = false
+  @Published var transfer = ""
+  @Published var retryRoot: URL?
+  var retryVendor = "oracle"
+  let engine: Engine
   let storage: UserDefaults
-  init(_ storage: UserDefaults = .standard) {
+  init(_ storage: UserDefaults = .standard, engine: Engine = Engine()) {
+    self.engine = engine
     self.storage = storage
     if let data = storage.data(forKey: "projects-v1"),
       let saved = try? JSONDecoder().decode(Preferences.self, from: data)
@@ -112,6 +127,41 @@ extension Tool {
     return versions != (prefs.projects[path] ?? report.versions)
       || bins != (prefs.bindings[path] ?? [:])
   }
+  private var declaration: [Tool: String] {
+    report.versions.merging(report.wrappers.mapValues { "Wrapper " + $0 }) { _, wrapper in wrapper }
+  }
+  func detectChanges() {
+    sourceChanges = [:]
+    guard let path = root?.path, let saved = prefs.projects[path] else { return }
+    let last = prefs.declarations?[path]
+    let now = declaration
+    for tool in Tool.allCases {
+      if let last {
+        guard last[tool] != now[tool] else { continue }
+        sourceChanges[tool] = "\(tool.title)  \(last[tool] ?? "未指定") → \(now[tool] ?? "未指定")"
+      } else if let value = now[tool], let chosen = saved[tool], !Catalog.matches(chosen, value) {
+        sourceChanges[tool] = "\(tool.title)  已保存 \(chosen)，项目声明 \(value)"
+      }
+    }
+  }
+  func resolveChanges(useProject: Bool) {
+    guard let root, !sourceChanges.isEmpty else { return }
+    if useProject {
+      for tool in sourceChanges.keys {
+        set(tool, report.versions[tool] ?? "")
+        prefs.projects[root.path]?[tool] = versions[tool]
+        prefs.bindings[root.path]?[tool] = nil
+      }
+    }
+    rememberDeclaration(root.path)
+    if persist() { note(useProject ? "已更新发生变化的工具版本" : "已保留本机方案") }
+  }
+  func rememberDeclaration(_ path: String) {
+    var history = prefs.declarations ?? [:]
+    history[path] = declaration
+    prefs.declarations = history
+    sourceChanges = [:]
+  }
   func load(_ dir: URL) {
     guard !busy else { return }
     if edited && !confirm("放弃未保存的版本选择？", "重新检测会加载上次保存的方案或项目声明。", "放弃更改") { return }
@@ -127,6 +177,7 @@ extension Tool {
         if root != dir {
           proxy = ""
           mirror = ""
+          javaVendor = "oracle"
         }
         root = dir
         report = analysis
@@ -136,6 +187,7 @@ extension Tool {
         buildTool = report.isGradle ? .gradle : .maven
         versions = prefs.projects[dir.path] ?? report.versions
         bins = prefs.bindings[dir.path] ?? [:]
+        detectChanges()
         prefs.recent = Array(([dir.path] + prefs.recent.filter { $0 != dir.path }).prefix(10))
         persist()
         page = .overview
@@ -147,12 +199,15 @@ extension Tool {
     guard let root else { return }
     prefs.projects[root.path] = versions
     prefs.bindings[root.path] = bins
+    rememberDeclaration(root.path)
     if persist() { note("已保存 \(root.lastPathComponent) 的版本选择") }
   }
   func reset() {
     guard let root else { return }
     prefs.projects[root.path] = nil
     prefs.bindings[root.path] = nil
+    prefs.declarations?[root.path] = nil
+    sourceChanges = [:]
     bins = [:]
     versions = report.versions
     if persist() { note("已恢复项目版本声明") }
@@ -186,8 +241,12 @@ extension Tool {
     return local.first {
       guard $0.tool == t else { return false }
       if let path = bins[t] { return $0.home.path == path && $0.version == goal(t) }
+      if t == .java && $0.vendor != javaVendor { return false }
       return Catalog.matches($0.version, goal(t))
     }
+  }
+  func candidate(_ tool: Tool) -> LocalTool? {
+    current(tool) ?? local.first { $0.tool == tool && (tool != .java || $0.vendor == javaVendor) }
   }
   var requested: [Tool] { Tool.allCases.filter { !goal($0).isEmpty && report.wrappers[$0] == nil } }
   var unconfigured: [Tool] {
@@ -226,18 +285,27 @@ extension Tool {
       return nil
     } catch { return error.localizedDescription }
   }
-  func askInstall(_ plan: [Tool: String]) {
+  func askInstall(_ plan: [Tool: String], vendor: String? = nil, project: Bool? = nil) {
     guard !plan.isEmpty, !busy, installPlan.isEmpty else { return }
-    do {
-      for t in Tool.allCases {
-        if let version = plan[t] { try Installer.validate(t, version: version) }
+    installForProject = project ?? (page == .tools && root != nil)
+    selectedVendor = vendor ?? javaVendor
+    omitted = [:]
+    for tool in Tool.allCases {
+      guard let version = plan[tool] else { continue }
+      if installForProject, let conflict, tool == .gradle || tool == .java {
+        omitted[tool] = conflict
+        continue
       }
-    } catch {
-      fail(error)
+      do { try Installer.validate(tool, version: version) } catch {
+        omitted[tool] = error.localizedDescription
+      }
+    }
+    let accepted = plan.filter { omitted[$0.key] == nil }
+    guard !accepted.isEmpty else {
+      fail(Problem(Tool.allCases.compactMap { omitted[$0] }.joined(separator: "\n")))
       return
     }
-    installForProject = page == .tools && root != nil
-    installPlan = plan
+    installPlan = accepted
     autoTest = false
   }
   func bindInstalled(_ installed: LocalTool, request: String) {
@@ -250,43 +318,8 @@ extension Tool {
     saved[installed.tool] = installed.version
     prefs.projects[path] = saved
     prefs.bindings[path, default: [:]][installed.tool] = installed.home.path
+    if sourceChanges.isEmpty { rememberDeclaration(path) }
     if persist() { note("已为 \(root.lastPathComponent) 绑定 \(installed.label)") }
-  }
-  func install() {
-    guard !busy, !installPlan.isEmpty else { return }
-    let items = installPlan
-    let runTests = installForProject && autoTest
-    installPlan = [:]
-    busy = true
-    Task {
-      var rejected = [String]()
-      for tool in Tool.allCases {
-        guard let value = items[tool] else { continue }
-        do {
-          let home = try await Installer.install(tool, version: value, base: Catalog.base) { text in
-            Task { @MainActor in self.note(text) }
-          }
-          guard let installed = Catalog.item(tool, home) else { throw Problem("安装后未能识别工具") }
-          bindInstalled(installed, request: value)
-        } catch {
-          let text = tool.title + " " + error.localizedDescription
-          rejected.append(text)
-          note(text)
-        }
-      }
-      local = Catalog.discover(prefs.added)
-      busy = false
-      if !rejected.isEmpty {
-        fail(
-          Problem(
-            "已安装 \(items.count-rejected.count) 项，失败 \(rejected.count) 项。\n"
-              + rejected.joined(separator: "\n")))
-      } else if runTests {
-        build(trusted: true)
-      } else {
-        note("完成 \(items.count) 项安装")
-      }
-    }
   }
   func terminal() {
     guard let root else { return }

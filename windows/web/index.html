@@ -6,6 +6,7 @@
   <title>DevHarbor</title>
   <link rel="icon" href="harbor.png" type="image/png">
   <link rel="stylesheet" href="app.css">
+  <script defer src="software.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -19,7 +20,7 @@
   <main>
     <header><strong id="location"></strong><span id="state"></span><button data-action="open" class="primary"><span data-icon="folder-open"></span>选择项目</button></header>
     <section id="view"></section>
-    <footer><i></i><span id="message" role="status">正在连接本机</span><button data-action="jobs"><span data-icon="list-checks"></span>安装任务</button></footer>
+    <footer><i></i><span id="message" role="status">正在连接本机</span><button data-action="jobs"><span data-icon="list-checks"></span>下载与管理</button></footer>
   </main>
   <dialog id="dialog"></dialog>
   <input type="file" id="file" accept="application/json,.json" hidden>

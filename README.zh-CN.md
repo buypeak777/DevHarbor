@@ -10,6 +10,16 @@
 
 ![DevHarbor 在 macOS 上的项目工作台](docs/images/macOS.png)
 
+## 软件中心
+
+macOS 和 Windows 内置同一个 Python 安装引擎，无需预装 Python。Windows 请完整解压，保留同目录下的 `DevHarbor.exe` 和 `harbor-core.exe`。
+
+默认通过 [Oracle 中国区](https://www.oracle.com/cn/java/technologies/downloads/) 查询 Oracle JDK。可选主版本或最多四段的完整版本。实际归档来自 Oracle 官方服务器，安装前请确认对应版本的许可。需要登录或单独确认许可的版本请使用官网，不会自动切换厂商或降级。其他可选发行商包括 Temurin 和 Zulu。
+
+![Windows 软件中心使用 Oracle 在线版本列表](docs/images/oracle.png)
+
+升级时先并行安装新版本，再切换项目绑定。卸载会把新版引擎管理的工具移至本机回收区，保留恢复能力和磁盘占用。旧版和外部安装不由此入口删除。
+
 Windows 版会分别展示项目要求和本机完整版本。比如项目要求 Node.js 22，本机候选显示 22.24.0。
 
 ![Windows 工具检测和 Node.js 完整版本](docs/images/windows.png)
@@ -31,11 +41,13 @@ Windows 版会分别展示项目要求和本机完整版本。比如项目要求
 | Gradle 运行时与 JDK 兼容性提示 | 支持 | 支持 |
 | 同步 IntelliJ IDEA 项目 SDK 和 Gradle JVM | 暂不支持 | 支持 |
 | 应用内运行 Maven 或 Gradle 自动化测试 | 暂不支持 | 支持 |
-| 复用工具安装包缓存 | 暂不支持 | 支持 |
+| 复用校验通过的工具安装包缓存 | 支持 | 支持 |
 
 静态扫描可能无法解析继承或动态计算的版本。项目的 Java 编译目标与运行 Gradle 所需的 JDK 也可能不同。独立终端中的命令和应用内测试拥有当前用户的权限，请只运行可信代码。
 
 ## 从源码构建
+
+两个平台都需要 Python 3.14。激活虚拟环境后，在仓库根目录运行 `python -m pip install -r engine/requirements-build.txt` 和 `python -m unittest discover -s engine/tests -v`。打包脚本会构建引擎并检查启动结果。
 
 - **Windows** 安装 Go 1.24 或更新版本，在 [windows](windows) 目录运行 `go test ./...`，再回到仓库根目录，用 PowerShell 运行 `./Scripts/PackageWindows.ps1`。
 - **macOS** 安装支持 Swift Testing 的 Swift 工具链，在仓库根目录运行 `bash Scripts/Test.sh` 和 `bash Scripts/Package.sh`。安装来源、IDEA 同步和数据存储详见 [macOS 使用指南](docs/macOS.md)。

@@ -15,17 +15,18 @@
 
 | 工具 | 可输入版本示例 | 官方下载来源 | 摘要校验 |
 | --- | --- | --- | --- |
-| Temurin JDK | `17`、`21` | Eclipse Adoptium 的 macOS AArch64 发行包 | SHA-256 |
+| Oracle JDK（默认） | `25`、`25.0.5.1` | [Oracle 中国](https://www.oracle.com/cn/java/technologies/downloads/) | SHA-256 |
+| Temurin、Zulu | `17`、`21` | Eclipse Adoptium、Azul | SHA-256 |
 | Maven | `3.9.11` | Maven Central | SHA-512 |
 | Gradle | `7.6.4`、`8.8` | Gradle 官方发行站 | SHA-256 |
 | Node.js | `22`、`22.11.0` | nodejs.org 的 darwin-arm64 发行包 | SHA-256 |
 
-版本格式正确仍需对应平台有可下载的发行包。JDK 只按主版本下载，精确补丁版本可从本机目录选择。版本范围或动态表达式需手工指定数字版本。项目方案中的完整 JDK 版本若在另一台机器上缺失，可先改为主版本再安装。
+可选择完整 JDK 小版本。需要登录或确认许可的包请通过 Oracle 官网获取。版本范围或动态表达式需要手工指定数字版本。项目导出仅含版本，其他机器需要自行核对发行商。
 
 ## 本机数据
 
-- 工具保存在 用户应用支持目录下的 `DevHarbor/Tools/<工具>/<版本>`。临时解压完成后再发布到目标目录，已有目标不会被覆盖。
-- `Tools/.cache` 保存归档和摘要。目标不存在时相同版本可以使用本机缓存复装。缓存损坏时按提示将对应缓存目录移走，重新安装。仅使用可信缓存，摘要无法证明被一同替换过的归档和校验文件的来源。
+- 工具保存在用户应用支持目录下的 `DevHarbor/Tools/<工具>/<版本>`，JDK 目录名另含发行商。临时解压完成后再发布到目标目录，已有目标不会被覆盖。
+- `Tools/.packages` 保存归档和摘要，`Tools/.recycle` 保存已卸载的受管工具。复装时重新验证摘要。仅使用可信缓存，摘要无法证明被一同替换过的归档和校验文件的来源。
 - 最近项目、手工添加目录和项目版本路径由应用偏好设置保存，按项目根路径区分。移动项目后需重新选择。删除最近项目记录不会删除项目文件。
 - 「导出环境方案」生成仅含工具和版本的 JSON，不含本地路径、镜像、凭据或软件包。导入合并至当前选择，保留项目 Wrapper，确认后再「保存方案」。支持的示例如下。
 
@@ -57,11 +58,13 @@
 需要 Apple Silicon Mac 和支持 Swift Testing 的 Xcode 或 Command Line Tools。开发时使用 Swift 6.3.3，包采用 Swift 5 语言模式。
 
 ```sh
+python3 -m pip install -r engine/requirements-build.txt
+python3 -m unittest discover -s engine/tests
 swift run DevHarbor
 bash Scripts/Test.sh
 bash Scripts/Package.sh
 ```
 
-测试脚本会为纯 Command Line Tools 环境设置 Swift Testing 框架、宏插件和动态库路径。打包结果位于 `dist/DevHarbor-1.0-arm64.dmg`，脚本检查签名与磁盘映像校验和。
+测试脚本会为纯 Command Line Tools 环境设置 Swift Testing 框架、宏插件和动态库路径。打包结果位于 `dist/DevHarbor-macos-arm64.dmg`，脚本检查签名与磁盘映像校验和。
 
-`Sources/DevHarbor` 包含界面和工作台状态，`Sources/HarborKit` 负责工具发现、项目扫描、安装与构建。测试位于 `Tests/HarborKitTests`。
+`Sources/DevHarbor` 包含界面和工作台状态，`Sources/HarborKit` 负责工具发现、项目扫描、引擎桥接与构建。Python 3.14 引擎在 `engine` 下，发布包无需预装 Python。

@@ -5,10 +5,10 @@ const icon = i => '<svg aria-hidden="true"><use href="icons.svg#'+i+'"></use></s
 const button = (a,i,label,cls='',id='') => '<button data-action="'+a+'" class="'+cls+'" data-id="'+id+'">'+(i?icon(i):'')+label+'</button>'
 const title = {java:'Java JDK',maven:'Maven',gradle:'Gradle',node:'Node.js'}
 const symbols = {java:'coffee',maven:'box',gradle:'hammer',node:'hexagon'}
-const sources = {java:'Eclipse Adoptium',maven:'Maven Central',gradle:'Gradle',node:'nodejs.org'}
-const versions = {java:'17',maven:'3.9.11',gradle:'8.14.3',node:'22'}
+const sources = {java:'Oracle JDK',maven:'Maven Central',gradle:'Gradle',node:'nodejs.org'}
+const versions = {java:'25',maven:'3.9.11',gradle:'8.14.3',node:'22'}
 const keys = Object.keys(title)
-const pages={project:'项目工作台', library:'本机软件',jobs:'安装任务'}
+const pages={project:'项目工作台', library:'软件中心',jobs:'下载与管理'}
 const tool = t=>'<span class="tool"><span class="symbol-tool '+t+'">'+icon(symbols[t])+'</span>'+title[t]+'</span>'
 const name = p=>p.split(/[\\/]/).filter(Boolean).pop() || p
 const message = s=>{$('#message').textContent=s;$('#message').title=s}
@@ -19,17 +19,18 @@ let home,project,page='library',editing=false,dirty=false,busy=false,closed=fals
 let selected={},conflict='',values={},paths={}
 const local=t=>(home.local||[]).filter(v=>v.tool===t)
 const wrapper=t=>project.report.wrappers?.[t]
-const snapshot=()=>({root:project.root,tools:values,paths})
+const snapshot=()=>({root:project.root,tools:values,paths,declared:project.declared})
 
-async function api(action, args={}) {
-  const res=await fetch('/api',{method:'POST',headers:{'X-DevHarbor':key,'Content-Type':'application/json'},body:JSON.stringify({action,...args})})
+async function api(action, args={}, signal) {
+  const res=await fetch('/api',{method:'POST',headers:{'X-DevHarbor':key,'Content-Type':'application/json'},body:JSON.stringify({action,...args}),signal})
   if(!res.ok) throw Error(res.status===403?'连接已过期，请重新打开 DevHarbor':(await res.text()).trim())
   return res.json()
 }
-function confirmAction(heading,text,accept='确定') {
+function confirmAction(heading,text,accept='确定',oracle=false) {
   const d=$('#dialog')
   if(d.open)return Promise.resolve(false)
   d.innerHTML='<form method="dialog"><h3>'+esc(heading)+'</h3><p>'+esc(text)+'</p><div class="row">'+(accept?'<button value="no">取消</button>':'')+'<button class="primary" value="yes">'+esc(accept||'关闭')+'</button></div></form>'
+  if(oracle)d.querySelector('p').insertAdjacentHTML('beforeend','<br><br>下载前请核对该版本的许可和使用条件。<br>'+oracleLink)
   d.returnValue=''
   d.showModal()
   return new Promise(resolve=>{d.onclose=()=>resolve(d.returnValue==='yes')})
@@ -55,17 +56,11 @@ async function openProject(root) {
   values={...project.profile.Tools}
   paths={...project.profile.Paths}
   for(const t of keys)if(wrapper(t)){delete values[t];delete paths[t]}
-  dirty=false
+  dirty=!!project.changed?.length
   editing=false
   page='project'
   await refresh()
-  message('已检测 '+name(project.root))
-}
-function library(){
-  return '<div class="row title"><h2>本机软件</h2><small>'+(home.local||[]).length+' 个版本</small>'+button('refresh','refresh-cw','重新扫描','end')+'</div>'+
-  keys.map(t=>'<section class="lib"><div class="row">'+tool(t)+'<small>'+sources[t]+'</small><input class="end" aria-label="'+title[t]+' 版本" data-version="'+t+'" value="'+esc(versions[t])+'">'+button('install','download','安装','',t)+'</div>'+
-  (local(t).map(v=>'<div class="version row"><b>'+esc(v.version)+'</b><small class="truncate" title="'+esc(v.home)+'">'+esc(v.home)+'</small>'+(project&&!wrapper(t)?button('pick','','选用','',home.local.indexOf(v)):'')+'</div>').join('')||'<div class="version muted">暂未发现本机安装</div>')+'</section>').join('')+
-  '<p class="muted break version">安装目录　'+esc(home.base)+'</p>'
+  message(dirty?'项目声明已变化，请核对后保存':'已检测 '+name(project.root))
 }
 function status(t){
   const required=(t==='java'&&(project.report.gradle||project.report.maven))||project.report[t]===true
@@ -77,11 +72,12 @@ function status(t){
 function tableRow(t){
   const [cls,state]=status(t)
   const target=wrapper(t)||values[t]
-  const options=local(t).map(v=>'<option value="'+home.local.indexOf(v)+'" title="'+esc(v.home)+'" '+(v.home===paths[t]?'selected':'')+'>'+esc(v.version)+' · '+esc(v.home)+'</option>').join('')
+  const options=local(t).map(v=>'<option value="'+home.local.indexOf(v)+'" title="'+esc(v.home)+'" '+(v.home===paths[t]?'selected':'')+'>'+esc(v.version)+' · '+esc(vendorLabel(v.vendor)||v.home)+'</option>').join('')
   const edit=editing&&!wrapper(t)
   const field=edit?'<input aria-label="'+title[t]+' 目标版本" data-goal="'+t+'" placeholder="'+esc(versions[t])+'" value="'+esc(values[t])+'">':esc(target||'–')
   const automatic=!paths[t]&&selected[t]?'自动 · '+esc(selected[t].version):'自动匹配'
-  const choice=edit?'<select aria-label="'+title[t]+' 本机版本" data-pick="'+t+'"><option value="">'+automatic+'</option>'+options+'</select>':wrapper(t)?'Wrapper':esc(selected[t]?.version||local(t)[0]?.version||'–')
+  const candidate=selected[t]||local(t).find(v=>t!=='java'||v.vendor==='oracle')
+  const choice=edit?'<select aria-label="'+title[t]+' 本机版本" data-pick="'+t+'"><option value="">'+automatic+'</option>'+options+'</select>':wrapper(t)?'Wrapper':esc(candidate?.version||'–')+(candidate?.vendor?' <small>'+esc(vendorLabel(candidate.vendor))+'</small>':'')
   const badge=edit&&values[t]&&!selected[t]?button('missing','download','安装','',t):'<span class="badge '+cls+'">'+state+'</span>'
   return '<tr><td>'+tool(t)+'</td><td>'+field+'</td><td title="'+esc(selected[t]?.home)+'">'+choice+'</td><td>'+badge+'</td></tr>'
 }
@@ -98,14 +94,9 @@ function dashboard(){
   '<details><summary>版本依据</summary>'+(report.clues||[]).map(line).join('')+'</details></div>'+
   '<div class="inspector"><h3>检测结果</h3><div class="row"><span class="counts">'+done+' / '+targets.length+'</span><small>本机工具匹配</small></div>'+
   targets.filter(t=>status(t)[0]==='warn').map(t=>'<p class="warn">'+title[t]+' '+esc(values[t])+' · '+status(t)[1]+'</p>').join('')+
+  (project.changed?.length?'<p class="warn">'+project.changed.map(t=>title[t]).join('、')+' 声明已更新，保存后生效。</p>':'')+
   (conflict?'<p class="warn">'+esc(conflict)+'</p>':'')+(report.warnings||[]).map(line).join('')+
   '<hr><h3>常用操作</h3>'+button('terminal','terminal','独立终端','side-link')+button('import','download','导入环境方案','side-link')+button('export','upload','导出环境方案','side-link')+'</div></div>'
-}
-function jobs(){
-  const j=home.job
-  const logs=j.Logs||[]
-  return '<div class="row title"><h2>安装任务</h2><span class="'+(j.Error?'warn':'muted')+'">'+(j.Running?'进行中':j.Error?'未完成':logs.length?'已完成':'暂无任务')+'</span>'+(j.Running?button('cancel','square','取消下载','end'):button('library','package','本机软件','end'))+'</div>'+
-    (logs.length?'<div class="log">'+esc(logs.join('\n'))+'</div>':'')+'<p class="warn break">'+esc(j.Error)+'</p>'
 }
 function render(){
   $('#location').textContent=pages[page]
@@ -134,15 +125,36 @@ async function act(action,id){
   if(Object.hasOwn(pages,action))page=action
   if(action==='edit'||action==='overview')editing=action==='edit'
   if(action==='reset'){values={...project.report.versions};paths={};for(const t of keys)if(wrapper(t))delete values[t];dirty=true;await check()}
-  if(action==='save'){await api('save',snapshot());dirty=false;message('已保存 '+name(project.root)+' 的方案')}
+  if(action==='save'){await api('save',snapshot());dirty=false;project.changed=[];message('已保存 '+name(project.root)+' 的方案');await refresh();return}
   if(action==='pick'){pick(id);page='project';editing=true;await check()}
-  if(action==='install'||action==='missing'){
-    const version=action==='missing'?values[id]:versions[id]
-    if(!await confirmAction('安装 '+title[id]+' '+version+'？',sources[id]+'\n'+home.base,'确认安装'))return
-    home.job=await api('install',{tool:id,version})
-    page='jobs'
+  if(action==='browse'||action==='reload-list'){browse(id,action==='reload-list');return}
+  if(action==='close-list'){closeCatalog();render();return}
+  if(action==='choose-version'){
+    versions[catalog.tool]=id
+    closeCatalog()
+    render()
+    return
   }
-  if(action==='cancel')home.job=await api('cancel')
+  if(action==='install'||action==='missing'||action==='retry'){
+    const j=home.job
+    const t=action==='retry'?j.Tool:id
+    const version=action==='retry'?j.Version:action==='missing'?values[t]:versions[t]
+    const vendor=action==='retry'?j.Vendor:vendorFor(t)
+    if(!await confirmAction('安装 '+(vendors[vendor]||title[t])+' '+version+'？',(vendors[vendor]||sources[t])+' · Windows x64\n'+home.base,'确认安装',vendor==='oracle'))return
+    await startTask('install',{tool:t,version,vendor})
+    return
+  }
+  if(action==='remove'){
+    const item=home.local[id]
+    if(!item?.managed)return
+    if(item.projects?.length)throw Error('请先切换这些项目的版本绑定。\n'+item.projects.join('\n'))
+    if(selected[item.tool]?.home===item.home)throw Error('当前项目正在使用此版本，请先切换。')
+    if(!await confirmAction('移除 '+title[item.tool]+' '+item.version+'？',item.home+'\n将移入 DevHarbor 回收区，可在下载与管理中还原。','移除'))return
+    await startTask('remove',{tool:item.tool,home:item.home,paths})
+    return
+  }
+  if(action==='restore'){await startTask('restore',{token:id});return}
+  if(action==='cancel'){home.job=await api('cancel');render();return}
   if(action==='terminal'){
     if(!await confirmAction('打开独立终端？',project.root+'\n'+Object.values(selected).map(v=>title[v.tool]+' '+v.version).join(' · '),'打开'))return
     await api('terminal',snapshot());message('已打开独立终端')
@@ -225,9 +237,9 @@ async function poll(){
       home.job=current
       if(was&&!current.Running){
         await refresh()
-        message(current.Error||'安装完成')
+        message(current.Error||actions[current.Action]+'完成')
       }else if(current.Running){
-        if(page==='jobs')render()
+        if(page==='jobs')updateJob()
         message(current.Logs.at(-1))
       }
     }

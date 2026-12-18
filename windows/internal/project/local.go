@@ -14,6 +14,7 @@ type Local struct {
 	Tool    string `json:"tool"`
 	Version string `json:"version"`
 	Home    string `json:"home"`
+	Vendor  string `json:"vendor,omitempty"`
 }
 
 var numeric = regexp.MustCompile("^[1-9][0-9]{0,2}([.][0-9]{1,5}){0,3}$")
@@ -135,7 +136,11 @@ func Discover(base string) []Local {
 			if !regular(prog.exe) || prog.tool == "java" && !regular("bin/javac.exe") {
 				return
 			}
-			result = append(result, Local{prog.tool, localVersion(home, prog.tool), home})
+			item := Local{Tool: prog.tool, Version: localVersion(home, prog.tool), Home: home}
+			if prog.tool == "java" {
+				item.Vendor = javaVendor(home, base, item.Version)
+			}
+			result = append(result, item)
 		}
 		list := func(dir string) {
 			if !filepath.IsAbs(dir) || strings.HasPrefix(dir, "\\\\") {

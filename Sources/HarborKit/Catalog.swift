@@ -4,6 +4,7 @@ public struct LocalTool: Identifiable, Equatable, Sendable {
   public let tool: Tool
   public let version: String
   public let home: URL
+  public var vendor: String = ""
   public var id: String { tool.rawValue + ":" + home.path }
   public var label: String { "\(tool.title) \(version) · \(home.lastPathComponent)" }
 }
@@ -42,7 +43,70 @@ public enum Catalog {
     }
   }
 
-  public static func item(_ tool: Tool, _ location: URL) -> LocalTool? {
+  public static func managedVendor(_ item: LocalTool, base: URL = base) -> String? {
+    let expectedParent = base.appendingPathComponent(item.tool.rawValue).resolvingSymlinksInPath()
+    let home = item.home.resolvingSymlinksInPath()
+    guard home.deletingLastPathComponent().path == expectedParent.path else { return nil }
+    let marker = home.appendingPathComponent(".devharbor.json")
+    guard
+      let info = try? marker.resourceValues(forKeys: [
+        .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey,
+      ]),
+      info.isRegularFile == true, info.isSymbolicLink != true, (info.fileSize ?? Int.max) <= 4096,
+      let data = try? Data(contentsOf: marker),
+      let entry = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      entry["tool"] as? String == item.tool.rawValue, entry["version"] as? String == item.version,
+      let vendor = entry["vendor"] as? String
+    else { return nil }
+    if item.tool == .java {
+      guard ["oracle", "temurin", "zulu"].contains(vendor),
+        home.lastPathComponent == item.version + "-" + vendor
+      else { return nil }
+    } else if !vendor.isEmpty || home.lastPathComponent != item.version {
+      return nil
+    }
+    return vendor
+  }
+
+  private static func javaVendor(_ item: LocalTool, base: URL) -> String {
+    if let managed = managedVendor(item, base: base) { return managed }
+    let home = item.home
+    func text(_ path: String) -> String {
+      let url = home.appendingPathComponent(path).resolvingSymlinksInPath()
+      guard url.path.hasPrefix(home.path + "/"),
+        (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+        let handle = try? FileHandle(forReadingFrom: url)
+      else { return "" }
+      defer { try? handle.close() }
+      guard let data = try? handle.read(upToCount: 65536) else { return "" }
+      return String(decoding: data, as: UTF8.self).lowercased()
+    }
+    let release = text("release")
+    let implementor =
+      release.split(whereSeparator: \.isNewline).first { $0.hasPrefix("implementor=") } ?? ""
+    if implementor.contains("adoptium") || release.contains("temurin") { return "temurin" }
+    if implementor.contains("azul") || release.contains("zulu") { return "zulu" }
+    guard implementor.contains("oracle") else { return "unknown" }
+    let bundle =
+      home.path.hasSuffix("/Contents/Home")
+      ? home.deletingLastPathComponent().deletingLastPathComponent() : home
+    if release.contains("openjdk") || bundle.lastPathComponent.lowercased().contains("openjdk") {
+      return "openjdk"
+    }
+    if release.contains("java(tm)") || release.contains("oracle jdk") { return "oracle" }
+    for filename in ["LICENSE", "legal/java.base/LICENSE"] {
+      let license = text(filename)
+      if license.contains("gnu general public license") { return "openjdk" }
+      if ["oracle no-fee", "oracle technology network license", "oracle binary code license"]
+        .contains(where: license.contains)
+      {
+        return "oracle"
+      }
+    }
+    return "unknown"
+  }
+
+  public static func item(_ tool: Tool, _ location: URL, base: URL = base) -> LocalTool? {
     let manager = FileManager.default
     var home = location.resolvingSymlinksInPath().standardizedFileURL
     for path in ["Contents/Home", "libexec"]
@@ -81,14 +145,16 @@ public enum Catalog {
       text.range(of: #"\d+(?:[._]\d+){0,3}"#, options: .regularExpression).map {
         String(text[$0]).replacingOccurrences(of: "_", with: ".")
       } ?? "?"
-    return LocalTool(tool: tool, version: number, home: home)
+    var found = LocalTool(tool: tool, version: number, home: home)
+    if tool == .java { found.vendor = javaVendor(found, base: base) }
+    return found
   }
 
   public static func discover(_ custom: [String: [String]], base: URL = base) -> [LocalTool] {
     let fm = FileManager.default
     var result: [LocalTool] = []
     func add(_ tool: Tool, _ u: URL) {
-      if let found = item(tool, u), !result.contains(found) { result.append(found) }
+      if let found = item(tool, u, base: base), !result.contains(found) { result.append(found) }
     }
     func children(_ dir: URL) -> [URL] {
       (try? fm.contentsOfDirectory(

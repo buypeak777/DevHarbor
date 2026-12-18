@@ -10,6 +10,16 @@ Both interfaces use **Simplified Chinese**. The Windows executable is unsigned. 
 
 ![DevHarbor project workspace on macOS](docs/images/macOS.png)
 
+## Software center
+
+Both apps bundle the same Python installation engine. No system Python is required. On Windows, extract the entire archive and keep `DevHarbor.exe` and `harbor-core.exe` together.
+
+The default source is [Oracle JDK, China downloads](https://www.oracle.com/cn/java/technologies/downloads/). Choose a major or a specific release with up to four version components. Review the applicable terms before installing. Gated releases require a visit to Oracle. DevHarbor never silently substitutes an older release or another vendor. Temurin and Zulu are optional.
+
+![Oracle JDK release browser on Windows](docs/images/oracle.png)
+
+Install a new version alongside the old one, then switch projects. Removal moves managed tools into local recovery storage, which still uses disk space. Legacy and external installations remain untouched.
+
 On Windows, the project can request Node.js 22 while the installed version column shows the full release, such as 22.24.0.
 
 ![Windows tool detection with the Node.js patch version](docs/images/windows.png)
@@ -31,11 +41,13 @@ On Windows, the project can request Node.js 22 while the installed version colum
 | Gradle runtime and JDK compatibility hints | Yes | Yes |
 | IntelliJ IDEA project SDK and Gradle JVM sync | Unavailable | Yes |
 | Run Maven or Gradle tests from the app | Unavailable | Yes |
-| Reuse cached tool downloads | Unavailable | Yes |
+| Reuse verified tool downloads | Yes | Yes |
 
 Static checks can miss inherited or dynamic versions. A project's Java compilation target may differ from the JDK needed to run Gradle. Commands in a project terminal and in-app tests run with your user permissions. Only run code you trust.
 
 ## Build from source
+
+Use a Python 3.14 virtual environment on either platform. Run `python -m pip install -r engine/requirements-build.txt` and `python -m unittest discover -s engine/tests -v` at the repository root. Packaging builds the engine and checks the executable.
 
 - **Windows** · With Go 1.24+ installed, run `go test ./...` in [windows](windows), then run `./Scripts/PackageWindows.ps1` from the repository root in PowerShell.
 - **macOS** · With a Swift toolchain that includes Swift Testing, run `bash Scripts/Test.sh` and `bash Scripts/Package.sh` from the repository root. See the [macOS guide in Chinese](docs/macOS.md) for setup, IDE sync and storage details.

@@ -4,7 +4,12 @@ import SwiftUI
 extension Dashboard {
   var settings: some View {
     Group {
-      heading("项目工具版本")
+      HStack {
+        heading("项目工具版本")
+        Spacer()
+        Text("JDK 下载源").foregroundStyle(.secondary)
+        vendorPicker
+      }
       ForEach(Tool.allCases, id: \.self) { t in
         HStack {
           name(t)
@@ -15,9 +20,16 @@ extension Dashboard {
           } else {
             TextField(t.suggested, text: Binding(get: { w.goal(t) }, set: { w.set(t, $0) }))
               .textFieldStyle(.roundedBorder).frame(width: 110)
+            Button {
+              browsing = t
+            } label: {
+              Image(systemName: "list.bullet")
+            }.help("选择在线版本")
             Menu("本机版本") {
               ForEach(w.local.filter { $0.tool == t }) { item in
-                Button(item.version + " · " + item.home.path) { w.pick(item) }
+                Button(item.version + " " + item.distribution + " · " + item.home.path) {
+                  w.pick(item)
+                }
               }
               Button("添加安装目录…") { w.add(t) }
             }.frame(width: 105)
@@ -33,7 +45,8 @@ extension Dashboard {
           }
         }
         if let item = w.current(t) {
-          Text(item.home.path).font(.caption.monospaced()).foregroundStyle(.secondary)
+          Text(item.distribution + " " + item.home.path).font(.caption.monospaced())
+            .foregroundStyle(.secondary)
             .textSelection(.enabled)
         } else if w.missing.contains(t), let hint = w.installHint(t) {
           Text(hint).font(.caption).foregroundStyle(.orange)
@@ -48,10 +61,17 @@ extension Dashboard {
         Spacer()
         Button("安装缺失项 (\(w.missing.count))") {
           w.askInstall(Dictionary(uniqueKeysWithValues: w.missing.map { ($0, w.goal($0)) }))
-        }.buttonStyle(.borderedProminent).disabled(
-          w.missing.isEmpty || w.conflict != nil || w.missing.contains { w.installHint($0) != nil })
+        }.buttonStyle(.borderedProminent).disabled(w.missing.isEmpty)
       }
     }
+  }
+
+  var vendorPicker: some View {
+    Picker("发行商", selection: $w.javaVendor) {
+      Text("Oracle JDK").tag("oracle")
+      Text("Temurin").tag("temurin")
+      Text("Azul Zulu").tag("zulu")
+    }.labelsHidden().frame(width: 120)
   }
 
   @ViewBuilder var library: some View {
@@ -62,13 +82,25 @@ extension Dashboard {
         w.local = Catalog.discover(w.prefs.added)
         w.note("扫描完成")
       }.disabled(w.busy)
+      if let trash = w.prefs.trash, !trash.isEmpty {
+        Menu("回收区 (\(trash.count))", systemImage: "trash") {
+          ForEach(trash.keys.sorted(), id: \.self) { key in
+            Button("恢复 " + (trash[key] ?? "")) { w.restore(key) }
+          }
+        }.frame(width: 132).disabled(w.busy)
+      }
     }
     ForEach(Tool.allCases, id: \.self) { t in
       VStack(alignment: .leading, spacing: 9) {
         HStack {
           name(t)
-          Text(t.source).foregroundStyle(.secondary).font(.caption)
+          if t == .java {
+            vendorPicker
+          } else {
+            Text(t.source).foregroundStyle(.secondary).font(.caption)
+          }
           Spacer()
+          Button("在线版本", systemImage: "list.bullet") { browsing = t }
           TextField(
             "版本", text: Binding(get: { installs[t] ?? t.suggested }, set: { installs[t] = $0 })
           ).frame(width: 115).textFieldStyle(.roundedBorder)
@@ -81,11 +113,18 @@ extension Dashboard {
             Image(systemName: "folder.badge.plus")
           }.help("添加已有的工具")
         }
+        if t == .java && w.javaVendor == "oracle" {
+          Link("Oracle 中国 · JDK 下载及使用条款", destination: oracleDownloads)
+            .padding(.leading, 33).font(.caption)
+        }
         let items = w.local.filter { $0.tool == t }
         if items.isEmpty { Text("暂未发现本机安装").foregroundStyle(.secondary).padding(.leading, 33) }
         ForEach(items) { item in
           HStack {
             Text(item.version).font(.body.monospacedDigit()).frame(width: 95, alignment: .leading)
+            if !item.distribution.isEmpty {
+              Text(item.distribution).font(.caption).foregroundStyle(blue)
+            }
             Text(item.home.path).lineLimit(1).truncationMode(.middle).help(item.home.path)
               .foregroundStyle(.secondary).textSelection(.enabled)
             Spacer()
@@ -99,6 +138,13 @@ extension Dashboard {
                 w.pick(item)
                 w.page = .tools
               }
+            }
+            if item.managed() {
+              Button {
+                w.remove(item)
+              } label: {
+                Image(systemName: "trash")
+              }.help("卸载至回收区")
             }
           }.padding(.leading, 33)
         }
@@ -115,14 +161,25 @@ extension Dashboard {
           name(t)
           Text(w.installPlan[t] ?? "")
           Spacer()
-          Text(t.source).foregroundStyle(.secondary)
+          Text(t == .java ? javaSource(w.selectedVendor) : t.source).foregroundStyle(.secondary)
         }
       }
       Divider()
+      if w.needsOracleConfirmation {
+        Link("Oracle 中国 · JDK 下载及使用条款", destination: oracleDownloads)
+        Text("请确认许可适用于你的用途。需登录的版本请在官网获取，再添加安装目录。")
+          .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+      ForEach(Tool.allCases, id: \.self) { tool in
+        if let reason = w.omitted[tool] {
+          Text("跳过 \(tool.title) · \(reason)").foregroundStyle(.orange)
+        }
+      }
       Text(Catalog.base.path).font(.caption.monospaced()).foregroundStyle(.secondary)
       if let root = w.root, w.installForProject {
         Text("安装成功的版本将绑定至 \(root.lastPathComponent)。")
-        if (w.report.isGradle || w.report.isMaven) && !w.unconfigured.contains(.java)
+        if w.omitted.isEmpty && (w.report.isGradle || w.report.isMaven)
+          && !w.unconfigured.contains(.java)
           && !w.unconfigured.contains(w.buildTool)
         {
           Toggle(
@@ -139,6 +196,17 @@ extension Dashboard {
   }
   @ViewBuilder var history: some View {
     heading("本次任务记录")
+    if w.cancellation != nil {
+      HStack {
+        ProgressView().controlSize(.small)
+        Text(w.transfer).monospacedDigit()
+        Spacer()
+        Button(w.stopping ? "取消中" : "取消安装") { w.cancelInstall() }.disabled(w.stopping)
+      }
+    } else if !w.retryPlan.isEmpty {
+      Button("重试 \(w.retryPlan.count) 项", systemImage: "arrow.clockwise") { w.retry() }.disabled(
+        w.busy)
+    }
     if w.messages.isEmpty { Text("暂无任务").foregroundStyle(.secondary) }
     ForEach(w.messages.indices, id: \.self) { i in
       Text(w.messages[i]).font(.body.monospaced()).textSelection(.enabled)

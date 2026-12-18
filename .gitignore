@@ -6,3 +6,6 @@ output/
 windows/*.exe
 windows/devharbor
 *.xcuserstate
+__pycache__/
+*.py[cod]
+engine/.venv/

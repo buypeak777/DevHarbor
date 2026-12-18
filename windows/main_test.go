@@ -153,7 +153,7 @@ func TestProjectPreferences(t *testing.T) {
 
 func TestResolveUsesWrapperAndPinnedPath(t *testing.T) {
 	local := []project.Local{
-		{Tool: "java", Version: "21.0.2", Home: "first"},
+		{Tool: "java", Version: "21.0.2", Home: "first", Vendor: "oracle"},
 		{Tool: "java", Version: "21.0.1", Home: "second"},
 		{Tool: "gradle", Version: "8.5", Home: "global"},
 	}

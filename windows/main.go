@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -20,8 +21,8 @@ import (
 	"sync"
 	"time"
 
+	"devharbor/internal/core"
 	"devharbor/internal/desktop"
-	"devharbor/internal/install"
 	"devharbor/internal/project"
 )
 
@@ -34,19 +35,24 @@ type profile struct {
 }
 
 type settings struct {
-	Projects map[string]profile
-	Recent   []string
+	Projects     map[string]profile
+	Declarations map[string]map[string]string
+	Recent       []string
 }
 
 type request struct {
 	Action, Root, Tool, Version string
+	Vendor, Home, Token         string
+	Declared                    map[string]string
 	profile
 }
 
 type task struct {
-	Running bool
-	Logs    []string
-	Error   string
+	Running                                    bool
+	Logs                                       []string
+	Error                                      string
+	Action, Tool, Version, Vendor, Home, Token string
+	Cancelling                                 bool
 }
 
 type app struct {
@@ -55,8 +61,10 @@ type app struct {
 	mu             sync.Mutex
 	prefs          settings
 	job            task
+	removed        []receipt
 	cancel         context.CancelFunc
 	last           time.Time
+	engine         func(context.Context, core.Request, func(string)) (core.Event, error)
 }
 
 var tools = []string{"java", "maven", "gradle", "node"}
@@ -126,6 +134,7 @@ func run() error {
 }
 
 func (a *app) load() error {
+	a.removed = recycleBin(a.base())
 	data, err := os.ReadFile(filepath.Join(a.dir, "projects.json"))
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -141,13 +150,17 @@ func (a *app) load() error {
 	return nil
 }
 
-func (a *app) persist(root string, p *profile) error {
-	next := settings{Projects: make(map[string]profile), Recent: []string{root}}
+func (a *app) persist(root string, p *profile, declarations map[string]string) error {
+	next := settings{Projects: make(map[string]profile), Declarations: make(map[string]map[string]string), Recent: []string{root}}
+	for path, old := range a.prefs.Declarations {
+		next.Declarations[path] = old
+	}
 	for path, saved := range a.prefs.Projects {
 		next.Projects[path] = saved
 	}
 	if p != nil {
 		next.Projects[root] = *p
+		next.Declarations[root] = declarations
 	}
 	for _, path := range a.prefs.Recent {
 		if !strings.EqualFold(path, root) && len(next.Recent) < 10 {
@@ -226,6 +239,10 @@ func (a *app) handler() http.Handler {
 			req.Action = "scan"
 			req.Root = root
 		}
+		if req.Action == "list" {
+			a.list(w, r, req)
+			return
+		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		a.last = time.Now()
@@ -247,6 +264,7 @@ func (a *app) execute(q request) (any, error) {
 		return a.job, nil
 	case "cancel":
 		if a.cancel != nil {
+			a.job.Cancelling = true
 			a.cancel()
 		}
 		return a.job, nil
@@ -260,20 +278,10 @@ func (a *app) execute(q request) (any, error) {
 			close(a.quit)
 		}
 		return true, nil
-	case "install":
-		if a.job.Running {
-			return nil, errors.New("已有安装任务")
-		}
-		if err := install.Validate(q.Tool, q.Version); err != nil {
-			return nil, err
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-		a.cancel = cancel
-		a.job = task{Running: true, Logs: []string{q.Tool + " " + q.Version}}
-		go a.download(ctx, q.Tool, q.Version)
-		return a.job, nil
+	case "install", "remove", "restore":
+		return a.start(q)
 	case "home":
-		return map[string]any{"local": project.Discover(a.base()), "recent": a.prefs.Recent, "base": a.base(), "job": a.job}, nil
+		return map[string]any{"local": a.inventory(), "recent": a.prefs.Recent, "base": a.base(), "job": a.job, "removed": a.removed}, nil
 	case "scan", "save", "terminal", "check":
 	default:
 		return nil, errors.New("unknown action")
@@ -282,19 +290,38 @@ func (a *app) execute(q request) (any, error) {
 		return nil, errors.New("请使用本机项目绝对路径")
 	}
 	root := filepath.Clean(q.Root)
+	for path := range a.prefs.Projects {
+		if strings.EqualFold(path, root) {
+			root = path
+			break
+		}
+	}
 	report, err := project.Scan(root)
 	if err != nil {
 		return nil, err
 	}
+	declared := declarations(report)
 	if q.Action == "scan" {
 		saved, ok := a.prefs.Projects[root]
+		changed := []string{}
 		if !ok {
 			saved = profile{Tools: report.Versions}
+		} else if previous := a.prefs.Declarations[root]; previous != nil {
+			saved, changed = mergeProfile(saved, previous, declared, report)
+		} else {
+			for _, t := range tools {
+				if declared[t] != "" && saved.Tools[t] != declared[t] {
+					report.Warnings = append(report.Warnings, fmt.Sprintf("旧方案与当前 %s 声明不同，请核对后保存。", t))
+				}
+			}
 		}
-		if err := a.persist(root, nil); err != nil {
+		if err := a.persist(root, nil, nil); err != nil {
 			return nil, err
 		}
-		return map[string]any{"root": root, "report": report, "profile": saved, "recent": a.prefs.Recent}, nil
+		return map[string]any{"root": root, "report": report, "profile": saved, "recent": a.prefs.Recent, "changed": changed, "declared": declared}, nil
+	}
+	if q.Declared != nil && !maps.Equal(q.Declared, declared) {
+		return nil, errors.New("项目声明已变化，请重新检测后再继续")
 	}
 	local := project.Discover(a.base())
 	chosen := resolve(q.profile, report, local)
@@ -307,17 +334,20 @@ func (a *app) execute(q request) (any, error) {
 	case "check":
 		return map[string]any{"selected": chosen, "conflict": conflict}, nil
 	case "save":
+		if a.job.Running && a.job.Action == "remove" {
+			return nil, errors.New("正在移除工具，请稍后保存")
+		}
 		for key, v := range q.Tools {
 			if !validKey(key) || len(v) > 80 {
 				return nil, errors.New("无效的版本方案")
 			}
 		}
 		for key, path := range q.Paths {
-			if path != "" && chosen[key].Home != path {
+			if path != "" && !strings.EqualFold(chosen[key].Home, path) {
 				return nil, errors.New("请重新选择本机版本")
 			}
 		}
-		return true, a.persist(root, &q.profile)
+		return true, a.persist(root, &q.profile, declared)
 	}
 	if conflict != "" {
 		return nil, errors.New(conflict)
@@ -351,7 +381,10 @@ func resolve(p profile, r project.Report, local []project.Local) map[string]proj
 		if r.Wrappers[key] != "" || p.Tools[key] == "" || selected[key].Home != "" {
 			continue
 		}
-		if path := p.Paths[key]; path != "" && item.Home != path {
+		if path := p.Paths[key]; path != "" && !strings.EqualFold(item.Home, path) {
+			continue
+		}
+		if key == "java" && p.Paths[key] == "" && item.Vendor != "oracle" {
 			continue
 		}
 		if project.Matches(item.Version, p.Tools[key]) {
@@ -359,25 +392,4 @@ func resolve(p profile, r project.Report, local []project.Local) map[string]proj
 		}
 	}
 	return selected
-}
-
-func (a *app) download(ctx context.Context, tool, v string) {
-	log := func(s string) {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		a.job.Logs = append(a.job.Logs, s)
-		if len(a.job.Logs) > 100 {
-			a.job.Logs = a.job.Logs[1:]
-		}
-	}
-	_, err := install.Install(ctx, a.base(), tool, v, log)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.cancel()
-	a.cancel = nil
-	a.job.Running = false
-	a.last = time.Now()
-	if err != nil {
-		a.job.Error = err.Error()
-	}
 }

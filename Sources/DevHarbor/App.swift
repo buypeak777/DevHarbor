@@ -23,6 +23,7 @@ struct HarborApp: App {
 struct Dashboard: View {
   @ObservedObject var w: Workspace
   @State var installs = Dictionary(uniqueKeysWithValues: Tool.allCases.map { ($0, $0.suggested) })
+  @State var browsing: Tool?
   @State private var hovered = ""
   @Environment(\.colorScheme) var scheme
   let tint = Color(red: 0.12, green: 0.38, blue: 0.89)
@@ -83,10 +84,23 @@ struct Dashboard: View {
           }
           Text(w.status).lineLimit(1).truncationMode(.middle).help(w.status)
           Spacer()
+          if w.cancellation != nil {
+            Button(w.stopping ? "取消中" : "取消安装") { w.cancelInstall() }.disabled(w.stopping)
+          } else if !w.retryPlan.isEmpty && !w.busy {
+            Button("重试 \(w.retryPlan.count) 项") { w.retry() }
+          }
           Button("任务记录") { w.page = .history }.buttonStyle(.plain)
         }.padding(.horizontal, 22).font(.caption).foregroundStyle(.secondary).frame(height: 34)
       }.background(canvas)
     }.tint(blue)
+      .sheet(isPresented: Binding(get: { browsing != nil }, set: { if !$0 { browsing = nil } })) {
+        if let tool = browsing {
+          VersionBrowser(w: w, tool: tool) { version in
+            if w.page == .tools { w.set(tool, version) } else { installs[tool] = version }
+            browsing = nil
+          }
+        }
+      }
       .sheet(
         isPresented: Binding(
           get: { !w.installPlan.isEmpty }, set: { if !$0 { w.installPlan = [:] } })
@@ -164,7 +178,9 @@ struct Dashboard: View {
         Image(systemName: "desktopcomputer")
         Text("本机 · macOS")
         Spacer()
-        Text("1.0").foregroundStyle(.secondary)
+        Text(
+          Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1"
+        ).foregroundStyle(.secondary)
       }.font(.caption).padding(11)
     }.padding(.horizontal, 13)
   }
@@ -214,6 +230,22 @@ struct Dashboard: View {
       ScrollView {
         HStack(alignment: .top, spacing: 21) {
           VStack(alignment: .leading, spacing: 16) {
+            if !w.sourceChanges.isEmpty {
+              VStack(alignment: .leading, spacing: 8) {
+                Label("项目版本声明有变化", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                ForEach(Tool.allCases, id: \.self) { tool in
+                  if let change = w.sourceChanges[tool] {
+                    Text(change).font(.callout.monospacedDigit())
+                  }
+                }
+                HStack {
+                  Button("保留本机方案") { w.resolveChanges(useProject: false) }
+                  Button("采用变更项") { w.resolveChanges(useProject: true) }.buttonStyle(
+                    .borderedProminent)
+                }
+              }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(
+                panel, in: RoundedRectangle(cornerRadius: 7))
+            }
             switch w.page {
             case .overview: overview
             case .tools: settings
@@ -269,11 +301,18 @@ struct Dashboard: View {
             Text(w.goal(t).isEmpty ? "–" : w.goal(t)).lineLimit(1).frame(
               width: 74, alignment: .leading
             ).help(w.goal(t))
-            Text(
-              w.report.wrappers[t] != nil
-                ? "Wrapper"
-                : w.current(t)?.version ?? w.local.first { $0.tool == t }?.version ?? "–"
-            ).lineLimit(1)
+            if w.report.wrappers[t] != nil {
+              Text("Wrapper")
+            } else if let candidate = w.candidate(t) {
+              VStack(alignment: .leading, spacing: 2) {
+                Text(candidate.version).lineLimit(1)
+                if t == .java {
+                  Text(candidate.distribution).font(.caption).foregroundStyle(.secondary)
+                }
+              }
+            } else {
+              Text("–")
+            }
             Spacer()
             badge(t)
           }.padding(.horizontal, 13).frame(height: 53).contentShape(Rectangle())

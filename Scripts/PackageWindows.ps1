@@ -11,13 +11,17 @@ try {
     $env:GOARCH = 'amd64'
     $env:CGO_ENABLED = '0'
     New-Item -ItemType Directory -Path $stage | Out-Null
+    python (Join-Path $root 'Scripts/BuildCore.py')
+    if ($LASTEXITCODE -ne 0) { throw "Engine build failed" }
+    Copy-Item -LiteralPath (Join-Path $root '.build/python/harbor-core.exe') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $root '.build/python/RUNTIME-LICENSES.txt') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $root 'windows/web/LICENSE.lucide') -Destination $stage
     go build -trimpath -ldflags='-s -w -H=windowsgui' -o (Join-Path $stage 'DevHarbor.exe') .
     if ($LASTEXITCODE -ne 0) { throw "go build exited with $LASTEXITCODE" }
 
     New-Item -ItemType Directory -Force -Path $dist | Out-Null
-    $files = 'DevHarbor.exe', 'LICENSE', 'LICENSE.lucide' | ForEach-Object { Join-Path $stage $_ }
+    $files = 'DevHarbor.exe', 'harbor-core.exe', 'LICENSE', 'LICENSE.lucide', 'RUNTIME-LICENSES.txt' | ForEach-Object { Join-Path $stage $_ }
     Compress-Archive -LiteralPath $files -DestinationPath $package -Force
     Get-Item -LiteralPath $package
 }

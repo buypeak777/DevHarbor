@@ -15,8 +15,13 @@ jobs:
     env:
       CGO_ENABLED: '0'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: python -m unittest discover -s engine/tests -v
+      - run: python -m pip install -r engine/requirements-build.txt
+      - uses: actions/setup-go@v6
         with:
           go-version: '1.25.x'
           cache: false
@@ -35,15 +40,18 @@ jobs:
   macos:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: python3 -m unittest discover -s engine/tests -v
+      - run: python3 -m pip install -r engine/requirements-build.txt
       - name: Test on Apple Silicon
         run: |
           test "$(uname -m)" = arm64
           bash Scripts/Test.sh
       - name: Package macOS arm64
-        run: |
-          bash Scripts/Package.sh
-          mv dist/DevHarbor-1.0-arm64.dmg dist/DevHarbor-macos-arm64.dmg
+        run: bash Scripts/Package.sh
       - uses: actions/upload-artifact@v4
         with:
           name: macos-arm64
@@ -66,7 +74,7 @@ jobs:
         shell: bash
         run: |
           unzip -tq DevHarbor-windows-x64.zip
-          unzip -Z1 DevHarbor-windows-x64.zip | sort | diff -u <(printf '%s\n' DevHarbor.exe LICENSE LICENSE.lucide) -
+          unzip -Z1 DevHarbor-windows-x64.zip | LC_ALL=C sort | diff -u <(printf '%s\n' DevHarbor.exe LICENSE LICENSE.lucide RUNTIME-LICENSES.txt harbor-core.exe) -
           sha256sum DevHarbor-windows-x64.zip DevHarbor-macos-arm64.dmg > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
       - name: Create GitHub release
@@ -82,13 +90,13 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "DevHarbor $GITHUB_REF_NAME" --notes-file - \
             DevHarbor-windows-x64.zip DevHarbor-macos-arm64.dmg SHA256SUMS.txt <<'NOTES'
-          DevHarbor 可识别项目声明的工具版本，并在独立终端中使用所选 JDK、Maven、Gradle 和 Node.js。
+          默认使用 [Oracle 中国](https://www.oracle.com/cn/java/technologies/downloads/) 的 Oracle JDK。软件中心支持在线选版、下载进度、缓存复装和撤销卸载。两个平台共用内置 Python 引擎，无需预装 Python。
 
-          Windows 支持从 node.exe 读取完整版本号。项目指定 Node.js 22 时，工作台仍可显示实际安装的 22.24.0。
+          Windows 请将整个 ZIP 解压到同一目录，保留 DevHarbor.exe 与 harbor-core.exe。旧版本和外部安装继续可用，应用只移除新版引擎管理的工具。
 
           Windows x64 版本未经代码签名。macOS Apple Silicon 版本仅使用临时签名，未经 Apple Developer ID 签名或公证。请在安装前使用 SHA256SUMS.txt 核对下载文件。
 
-          DevHarbor reads project tool versions and opens an isolated terminal with the selected JDK, Maven, Gradle and Node.js.
+          Oracle JDK is now the default. Browse releases, install exact versions, reuse verified downloads and undo tool removal. Python is bundled. Extract the complete Windows ZIP before launching DevHarbor.exe.
 
           The Windows x64 build is unsigned. The Apple Silicon build is ad hoc signed only, without Developer ID signing or Apple notarization. Verify your download against SHA256SUMS.txt before installing.
           NOTES

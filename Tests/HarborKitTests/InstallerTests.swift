@@ -15,13 +15,14 @@ import Testing
 
   @Test func testVersionsAreSafePathComponents() throws {
     for (tool, version) in [
-      (Tool.java, "21"), (.maven, "3.9.11"), (.gradle, "8.8"),
+      (Tool.java, "21"), (.java, "17.0.16"), (.java, "17.0.21.1"), (.maven, "3.9.11"),
+      (.gradle, "8.8"),
       (.gradle, "8.14.3"), (.node, "22"), (.node, "22.11.0"),
     ] {
       try Installer.validate(tool, version: version)
     }
     for (tool, version) in [
-      (Tool.java, "21.0.1"), (.java, "../17"), (.node, "22.2"),
+      (Tool.java, "21.0"), (.java, "../17"), (.node, "22.2"),
       (.maven, "3"), (.gradle, "8.0\n"), (.node, "20/../../22"),
       (.maven, "3.09.11"), (.gradle, "8..1"), (.java, "0"),
       (.node, "２２"), (.node, "v22"), (.java, String(repeating: "1", count: 33)),
@@ -37,14 +38,16 @@ import Testing
       \(digest)  node-v23.0.0-darwin-arm64.tar.gz
       \(digest)  node-v22.1.3-darwin-arm64.tar.gz
       """
-    let release = try Installer.node(version: "22", manifest: manifest)
+    let release = try LegacyInstaller.node(version: "22", manifest: manifest)
     #expect(
       release.url.absoluteString
         == "https://nodejs.org/dist/v22.1.3/node-v22.1.3-darwin-arm64.tar.gz")
     #expect(release.digest == digest)
-    #expect(throws: (any Error).self) { try Installer.node(version: "22.1.4", manifest: manifest) }
     #expect(throws: (any Error).self) {
-      try Installer.node(version: "22", manifest: "abc  node-v22.1.3-darwin-arm64.tar.gz")
+      try LegacyInstaller.node(version: "22.1.4", manifest: manifest)
+    }
+    #expect(throws: (any Error).self) {
+      try LegacyInstaller.node(version: "22", manifest: "abc  node-v22.1.3-darwin-arm64.tar.gz")
     }
   }
 
@@ -53,13 +56,15 @@ import Testing
     let url =
       "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21%2B1/OpenJDK21U-jdk_aarch64_mac_hotspot_21_1.tar.gz"
     let json = #"[{"binary":{"package":{"link":"\#(url)","checksum":"\#(digest)"}}}]"#
-    let release = try Installer.temurin(version: "21", data: Data(json.utf8))
+    let release = try LegacyInstaller.temurin(version: "21", data: Data(json.utf8))
     #expect(release.url.absoluteString == url)
     #expect(throws: (any Error).self) {
-      try Installer.temurin(version: "17", data: Data(json.utf8))
+      try LegacyInstaller.temurin(version: "17", data: Data(json.utf8))
     }
     let bad = json.replacingOccurrences(of: "github.com", with: "example.org")
-    #expect(throws: (any Error).self) { try Installer.temurin(version: "21", data: Data(bad.utf8)) }
+    #expect(throws: (any Error).self) {
+      try LegacyInstaller.temurin(version: "21", data: Data(bad.utf8))
+    }
   }
 
   private func fixture(_ tool: Tool, _ version: String, executable: Bool = true) throws -> URL {
@@ -94,13 +99,13 @@ import Testing
     for (tool, version) in [(Tool.java, "21"), (.maven, "3.9.11"), (.gradle, "8.8"), (.node, "22")]
     {
       _ = try fixture(tool, version)
-      let home = try await Installer.install(tool, version: version, base: base) { _ in }
+      let home = try await LegacyInstaller.install(tool, version: version, base: base) { _ in }
       #expect(home.path == base.appendingPathComponent("\(tool.rawValue)/\(version)").path)
       let file = home.appendingPathComponent("bin/\(tool.command)")
       #expect(files.isExecutableFile(atPath: file.path))
       try Data("keep".utf8).write(to: file)
       do {
-        _ = try await Installer.install(tool, version: version, base: base) { _ in }
+        _ = try await LegacyInstaller.install(tool, version: version, base: base) { _ in }
         Issue.record("Existing installation overwritten")
       } catch {
         #expect(error.localizedDescription.contains("目标已存在"))
@@ -113,7 +118,7 @@ import Testing
     let archive = try fixture(.maven, "3.9.11")
     try Data("bad".utf8).write(to: archive)
     do {
-      _ = try await Installer.install(.maven, version: "3.9.11", base: base) { _ in }
+      _ = try await LegacyInstaller.install(.maven, version: "3.9.11", base: base) { _ in }
       Issue.record("Corrupted archive accepted")
     } catch {
       #expect(error.localizedDescription.contains("校验失败"))
@@ -126,7 +131,7 @@ import Testing
   @Test func testMissingExecutableModeDoesNotInstall() async throws {
     _ = try fixture(.java, "21", executable: false)
     do {
-      _ = try await Installer.install(.java, version: "21", base: base) { _ in }
+      _ = try await LegacyInstaller.install(.java, version: "21", base: base) { _ in }
       Issue.record("Non-executable command accepted")
     } catch {
       #expect(error.localizedDescription.contains("可执行文件"))
@@ -145,7 +150,7 @@ import Testing
       let link = path.isEmpty ? root : root.appendingPathComponent(path)
       try files.createSymbolicLink(at: link, withDestinationURL: other)
       do {
-        _ = try await Installer.install(.node, version: "22", base: root) { _ in }
+        _ = try await LegacyInstaller.install(.node, version: "22", base: root) { _ in }
         Issue.record("Symbolic link accepted")
       } catch {
         #expect(error.localizedDescription.contains("符号链接"))
@@ -160,7 +165,7 @@ import Testing
     try files.moveItem(at: archive, to: other)
     try files.createSymbolicLink(at: archive, withDestinationURL: other)
     do {
-      _ = try await Installer.install(.gradle, version: "8.8", base: base) { _ in }
+      _ = try await LegacyInstaller.install(.gradle, version: "8.8", base: base) { _ in }
       Issue.record("Linked cache archive accepted")
     } catch {
       #expect(error.localizedDescription.contains("缓存不完整"))
